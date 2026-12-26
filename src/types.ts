@@ -30,6 +30,16 @@ interface Options {
    * Mode for importing layouts
    */
   importMode: (name: string) => 'sync' | 'async'
+  /**
+   * Generate TypeScript declaration for layout names
+   * @default false
+   */
+  dts: boolean | string
+  /**
+   * Skip wrapping top-level routes that have children
+   * @default false
+   */
+  skipTopLevelRouteLayout: boolean
 }
 
 export interface FileContainer {
@@ -55,4 +65,18 @@ export interface clientSideOptions {
    * default auto resolve
    */
   importMode?: 'sync' | 'async'
+  /**
+   * Valid file extensions for layout components
+   * @default ['vue']
+   */
+  extensions?: string[]
+  /**
+   * List of path globs to exclude
+   */
+  exclude?: string[]
+  /**
+   * Skip wrapping top-level routes that have children
+   * @default false
+   */
+  skipTopLevelRouteLayout?: boolean
 }

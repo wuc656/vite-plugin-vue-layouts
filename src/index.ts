@@ -5,12 +5,13 @@ import type {
   ResolvedOptions,
   UserOptions,
 } from './types'
+import { resolve } from 'node:path'
 import process from 'node:process'
 import { createVirtualModuleCode } from './clientSide'
+import { writeLayoutDts } from './dts'
 import { getFilesFromPath } from './files'
 import { getImportCode } from './importCode'
 import getClientCode from './RouteLayout'
-
 import { debug, normalizePath, resolveDirs } from './utils'
 
 const MODULE_IDS = ['layouts-generated', 'virtual:generated-layouts']
@@ -34,6 +35,8 @@ function resolveOptions(userOptions: UserOptions): ResolvedOptions {
       extensions: ['vue'],
       exclude: [],
       importMode: defaultImportMode,
+      dts: false,
+      skipTopLevelRouteLayout: false,
     },
     userOptions,
   )
@@ -45,6 +48,9 @@ export default function Layout(userOptions: UserOptions = {}): Plugin {
     return ClientSideLayout({
       defaultLayout: userOptions.defaultLayout,
       layoutDir: userOptions.layoutsDirs as string,
+      extensions: userOptions.extensions,
+      exclude: userOptions.exclude,
+      skipTopLevelRouteLayout: userOptions.skipTopLevelRouteLayout,
     })
   }
 
@@ -54,14 +60,34 @@ export default function Layout(userOptions: UserOptions = {}): Plugin {
 
   let layoutDirs: string[]
   let pagesDirs: string[]
+  let dtsPath: string | undefined
+
+  async function syncLayoutDts() {
+    if (!dtsPath)
+      return
+    const layoutNames: string[] = []
+    for (const dir of layoutDirs) {
+      const files = await getFilesFromPath(normalizePath(dir), options)
+      for (const file of files) {
+        layoutNames.push(file.replace(/\.[^.]+$/, ''))
+      }
+    }
+    await writeLayoutDts(dtsPath, layoutNames)
+  }
 
   return {
     name: 'vite-plugin-vue-layouts2',
     enforce: 'pre',
-    configResolved(_config) {
+    async configResolved(_config) {
       config = _config
       layoutDirs = resolveDirs(options.layoutsDirs, config.root)
       pagesDirs = resolveDirs(options.pagesDirs, config.root)
+      if (options.dts) {
+        dtsPath = resolve(config.root, typeof options.dts === 'string'
+          ? options.dts
+          : 'layouts.d.ts')
+        await syncLayoutDts()
+      }
     },
     configureServer(server) {
       const { moduleGraph, watcher, ws } = server
@@ -96,9 +122,14 @@ export default function Layout(userOptions: UserOptions = {}): Plugin {
         }
       }
 
-      watcher.on('add', updateVirtualModule)
-      watcher.on('unlink', updateVirtualModule)
-      watcher.on('change', updateVirtualModule)
+      watcher.on('add', (path) => {
+        updateVirtualModule(path)
+        void syncLayoutDts()
+      })
+      watcher.on('unlink', (path) => {
+        updateVirtualModule(path)
+        void syncLayoutDts()
+      })
     },
     resolveId(id) {
       return MODULE_IDS.includes(id) || MODULE_IDS.some(i => id.startsWith(i))
@@ -134,6 +165,9 @@ export function ClientSideLayout(options?: clientSideOptions): Plugin {
     layoutDir = 'src/layouts',
     defaultLayout = 'default',
     importMode = process.env.VITE_SSG ? 'sync' : 'async',
+    extensions = ['vue'],
+    exclude = [],
+    skipTopLevelRouteLayout = false,
   } = options || {}
   return {
     name: 'vite-plugin-vue-layouts2',
@@ -151,17 +185,27 @@ export function ClientSideLayout(options?: clientSideOptions): Plugin {
           layoutDir,
           importMode,
           defaultLayout,
+          extensions,
+          exclude,
+          skipTopLevelRouteLayout,
         })
       }
     },
   }
 }
 
+const CLIENT_LAYOUT_KEYS = new Set([
+  'layoutsDirs',
+  'defaultLayout',
+  'extensions',
+  'exclude',
+  'skipTopLevelRouteLayout',
+])
+
 function canEnableClientLayout(options: UserOptions) {
   const keys = Object.keys(options)
 
-  // Non isomorphic options: more than 2 keys or keys other than 'layoutsDirs', 'defaultLayout'
-  if (keys.length > 2 || keys.some(key => !['layoutsDirs', 'defaultLayout'].includes(key))) {
+  if (keys.some(key => !CLIENT_LAYOUT_KEYS.has(key))) {
     return false
   }
 

@@ -1,14 +1,23 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { generateLayoutDts } from '../src/dts'
 import { getImportCode } from '../src/importCode'
 import { ClientSideLayout, defaultImportMode } from '../src/index'
 import { createSetupLayoutsCode } from '../src/RouteLayout'
 import { extensionsToGlob, normalizePath, resolveDirs } from '../src/utils'
 
+const CLIENT_LAYOUT_KEYS = new Set([
+  'layoutsDirs',
+  'defaultLayout',
+  'extensions',
+  'exclude',
+  'skipTopLevelRouteLayout',
+])
+
 // Helper to access internal canEnableClientLayout
 function canEnableClientLayout(options: any) {
   const keys = Object.keys(options)
-  if (keys.length > 2 || keys.some(key => !['layoutsDirs', 'defaultLayout'].includes(key))) {
+  if (keys.some(key => !CLIENT_LAYOUT_KEYS.has(key))) {
     return false
   }
   const layoutsDirs = options.layoutsDirs
@@ -21,6 +30,11 @@ describe('canEnableClientLayout', () => {
     expect(canEnableClientLayout({ defaultLayout: 'home' })).toBe(true)
     expect(canEnableClientLayout({ layoutsDirs: 'src/layouts' })).toBe(true)
     expect(canEnableClientLayout({ defaultLayout: 'home', layoutsDirs: 'src/layouts' })).toBe(true)
+    expect(canEnableClientLayout({
+      extensions: ['vue', 'tsx'],
+      exclude: ['**/components/**'],
+      skipTopLevelRouteLayout: true,
+    })).toBe(true)
   })
 
   it('disables clientLayout when multiple dirs or globs are used', () => {
@@ -36,7 +50,7 @@ describe('canEnableClientLayout', () => {
       importMode: () => 'sync',
     })).toBe(false)
     expect(canEnableClientLayout({
-      extensions: ['vue', 'tsx'],
+      dts: true,
     })).toBe(false)
   })
 })
@@ -192,5 +206,31 @@ describe('plugin resolveId and load', () => {
     expect(code).toBeDefined()
     expect(code).toContain('createGetRoutes')
     expect(code).toContain('setupLayouts')
+  })
+
+  it('clientSideLayout supports extensions and exclude', async () => {
+    const plugin = ClientSideLayout({
+      extensions: ['vue', 'tsx'],
+      exclude: ['**/components/**'],
+      skipTopLevelRouteLayout: true,
+    })
+    const load = plugin.load as any
+    const code = await load('\0layouts-generated')
+    expect(code).toContain('"/src/layouts/**/*.{vue,tsx}"')
+    expect(code).toContain('"!/src/layouts/**/components/**"')
+    expect(code).toContain('true && route.children?.length > 0')
+  })
+})
+
+describe('generateLayoutDts', () => {
+  it('generates sorted union type for layout names', () => {
+    const dts = generateLayoutDts(['admin', 'default', 'admin'])
+    expect(dts).toContain('layout?: \'admin\' | \'default\' | false')
+    expect(dts).toContain('isLayout?: boolean')
+  })
+
+  it('falls back to string | false when no layouts exist', () => {
+    const dts = generateLayoutDts([])
+    expect(dts).toContain('layout?: string | false')
   })
 })

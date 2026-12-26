@@ -1,6 +1,10 @@
 import type { ResolvedOptions } from './types'
 
-export function createSetupLayoutsCode(defaultLayout: string, layoutInitCode = '') {
+export function createSetupLayoutsCode(
+  defaultLayout: string,
+  layoutInitCode = '',
+  skipTopLevelRouteLayout = false,
+) {
   return `
 export const createGetRoutes = (router, withLayout = false) => {
   const routes = router.getRoutes()
@@ -19,7 +23,7 @@ ${layoutInitCode}
         // unplugin-vue-router adds a top-level route to the routing group, which we should skip.
         const skipLayout = !route.component && route.children?.find(r => (r.path === '' || r.path === '/') && r.meta?.isLayout)
 
-        if (skipLayout || route.meta?.layout === false) {
+        if (skipLayout || route.meta?.layout === false || (${skipTopLevelRouteLayout} && route.children?.length > 0)) {
           return route
         }
 
@@ -52,7 +56,7 @@ ${layoutInitCode}
 function getClientCode(importCode: string, options: ResolvedOptions) {
   return `
 ${importCode}
-${createSetupLayoutsCode(options.defaultLayout)}
+${createSetupLayoutsCode(options.defaultLayout, '', options.skipTopLevelRouteLayout)}
 `
 }
 
